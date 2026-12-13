@@ -1,50 +1,31 @@
 #!/usr/bin/env python3
-"""Embed cover art (MusicBrainz-first, YouTube-thumb fallback) + title/artist
-tags into ~/Music MP3s. Lossless audio copy; verifies audio streamhash."""
+"""Embed cover art + title/artist tags into MP3 files (lossless audio copy).
+
+Art source priority: MusicBrainz Cover Art Archive (by artist/title,
+score >= 95) -> YouTube thumbnail by [VIDEOID] in the filename.
+Files that already have art and title/artist tags are skipped unless
+--force-art. Originals are backed up before replacement; the audio
+stream must be bit-identical (streamhash) or the file is left untouched.
+
+Usage: embed_covers.py [--force-art] [--backup-dir DIR] [FILE...]
+Default files: ~/Music/*.mp3
+"""
+import argparse
 import glob
-import hashlib
 import json
 import os
 import re
 import subprocess
+import sys
 import time
 import urllib.parse
 import urllib.request
 
-UA = {"User-Agent": "music-cover-regen/1.0 (local library tool; mailto:local@localhost)"}
-TMP = "/tmp/opencode/embedtmp"
-os.makedirs(TMP, exist_ok=True)
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import oehsync.fetch as fx  # noqa: E402
 
-# vid -> (tag_artist, tag_title, mb_artist_or_None, mb_title)
-META = {
- "Uoox9fpmDP0": ("Bôa", "Duvet", None, None),
- "KvMY1uzSC1E": ("Rosa Walton", "I Really Want to Stay At Your House", "Rosa Walton", "I Really Want to Stay at Your House"),
- "S8HrvII7gU0": ("Grimes", "Oblivion", None, None),
- "Pw5G-qQyi9w": ("Molchat Doma", "Toska", "Molchat Doma", "Toska"),
- "hzYppoAb_CQ": ("Crayon Case", "Gravits", "Crayon Case", "Gravits"),
- "IMfVJ54bYTU": ("Crayon Case", "because,", "Crayon Case", "because,"),
- "OvUafrp4wk0": ("Nena", "99 Luftballons", "Nena", "99 Luftballons"),
- "RpiI2jlfC90": ("Indonesia 6", "Fatamorgana", "Indonesia 6", "Fatamorgana"),
- "hoKluzn07eQ": ("Arianne", "Komm, susser Tod", "Arianne", "Komm, susser Tod"),
- "-kcOpyM9cBg": ("Ludwig van Beethoven", "Ode to Joy", None, None),
- "EzOXENWtpUE": ("Andronicus", "Make U Whole", "Andronicus", "Make U Whole"),
- "qjv-4YcIFpI": ("Paulie Leparik", "Middy Tiddy", None, None),
- "v_e-qn4jJcc": ("Digigurl", "Missed Kiss", "Digigurl", "Missed Kiss"),
- "lqHSxxZ0wJQ": ("Crayon Case", "Neu Automobile", "Crayon Case", "Neu Automobile"),
- "at911brCVLQ": ("Nightcore", "Another Night", "Nightcore", "Another Night"),
- "gA-fUyj4GHQ": ("Hikaru Utada", "Beautiful World", "Hikaru Utada", "Beautiful World"),
- "W4dYA5Kvn4E": ("Daft Punk", "Aerodynamic", "Daft Punk", "Aerodynamic"),
- "PyF5hqE5raU": ("Yumi Matsutoya", "Voyager - Hizuke no Nai Bohyo", None, None),
- "rmxf50fFst0": ("Yuki no Shingun", "The Snow March", None, None),
- "Ar4JdfPSpM4": ("Yoko Takahashi", "残酷な天使のテーゼ", "高橋洋子", "残酷な天使のテーゼ"),
- "0G3xwKGlfoc": ("LONOWN", "addiction", "LONOWN", "addiction"),
- "RMQFALe3CIA": ("Doja Cat", "4 Morant (Better Luck Next Time)", "Doja Cat", "4 Morant (Better Luck Next Time)"),
- "7Cf9BuOegJQ": ("Виктор Цой", "Пачка сигарет", None, None),
- "fzxQMOzMu18": ("урал гайсин", "священная война", "урал гайсин", "священная война"),
- "iaa4aN3jSLA": ("Cheb Nacer", "Bombom", "Cheb Nacer", "Bombom"),
- "RqSLyvMsfjc": ("Code Red", "18", "Code Red", "18"),
- "wpNCSAkJ_YM": ("Petite Meller, Marlon Hoffstadt", "High Forever", None, None),
-}
+UA = {"User-Agent": "oehsync-cover-embed/1.0 (local library tool)"}
+TMP = "/tmp/opencode/embedtmp"
 
 
 def fetch(url, timeout=30):
@@ -53,13 +34,34 @@ def fetch(url, timeout=30):
         return r.read()
 
 
+def probe(path):
+    out = subprocess.check_output(
+        ["ffprobe", "-v", "quiet", "-show_entries",
+         "stream=codec_type,width,height:format_tags=title,artist",
+         "-of", "json", path], text=True)
+    d = json.loads(out)
+    pic = None
+    for s in d.get("streams", []):
+        if s.get("codec_type") == "video":
+            pic = f"{s.get('width')}x{s.get('height')}"
+    tags = (d.get("format", {}) or {}).get("tags", {}) or {}
+    return pic, tags.get("title", "").strip(), tags.get("artist", "").strip()
+
+
+def streamhash(path):
+    r = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-map", "0:a",
+                        "-c", "copy", "-f", "streamhash", "-hash", "md5", "-"],
+                       capture_output=True, text=True)
+    m = re.search(r"MD5=([0-9a-f]+)", r.stdout)
+    return m.group(1) if m else None
+
+
 def mb_cover(artist, title):
-    """Return cover bytes or None. Retries 503s."""
     q = f'artist:"{artist}" AND recording:"{title}"'
     url = "https://musicbrainz.org/ws/2/recording/?" + urllib.parse.urlencode(
         {"query": q, "fmt": "json", "limit": 3})
     data = None
-    for attempt in range(3):
+    for _ in range(3):
         try:
             data = json.loads(fetch(url))
             break
@@ -73,10 +75,9 @@ def mb_cover(artist, title):
     rels = recs[0].get("releases") or []
     if not rels:
         return None
-    rel_id = rels[0]["id"]
     time.sleep(1.2)
     try:
-        return fetch(f"https://coverartarchive.org/release/{rel_id}/front-500")
+        return fetch(f"https://coverartarchive.org/release/{rels[0]['id']}/front-500")
     except Exception:
         return None
 
@@ -87,8 +88,7 @@ def yt_thumb(vid):
             data = fetch(f"https://img.youtube.com/vi/{vid}/{q}.jpg")
         except Exception:
             continue
-        # validate dimensions via ffprobe on the bytes
-        p = f"{TMP}/probe.jpg"
+        p = os.path.join(TMP, "probe.jpg")
         open(p, "wb").write(data)
         out = subprocess.run(
             ["ffprobe", "-v", "error", "-show_entries", "stream=width,height",
@@ -99,84 +99,113 @@ def yt_thumb(vid):
     return None
 
 
-def streamhash(path):
-    r = subprocess.run(
-        ["ffmpeg", "-v", "error", "-i", path, "-map", "0:a", "-c", "copy",
-         "-f", "streamhash", "-hash", "md5", "-"],
-        capture_output=True, text=True)
-    m = re.search(r"MD5=([0-9a-f]+)", r.stdout)
-    return m.group(1) if m else None
+def derive_metadata(path):
+    title, artist = fx.ffprobe_tags(path)
+    if title and artist:
+        return artist, title
+    fa, ft = fx.from_filename(path)
+    if ft and not title:
+        title = ft
+    if not artist:
+        artist = fa
+    if not title or not artist:
+        m = re.search(r"\[([A-Za-z0-9_-]{11})\]", os.path.basename(path))
+        if m:
+            a2, t2 = fx.from_youtube_id(m.group(1))
+            t2 = fx.clean_title(t2)
+            if t2 and not title:
+                title = t2
+            if a2 and a2 != "NA" and not artist:
+                artist = a2
+            if not artist and " - " in t2:
+                artist = t2.split(" - ", 1)[0].strip()
+    return artist, title
 
 
-def has_pic(path):
-    out = subprocess.check_output(
-        ["ffprobe", "-v", "quiet", "-show_entries", "stream=codec_type,width,height",
-         "-of", "json", path], text=True)
-    pics = [s for s in json.loads(out).get("streams", []) if s.get("codec_type") == "video"]
-    return f"{pics[0]['width']}x{pics[0]['height']}" if pics else None
+def process(path, force_art, backup_dir):
+    pic, tag_title, tag_artist = probe(path)
+    artist, title = derive_metadata(path)
+    if pic and tag_title and tag_artist and not force_art:
+        print(f"skip (art+tags present): {os.path.basename(path)}")
+        return True
+    m = re.search(r"\[([A-Za-z0-9_-]{11})\]", os.path.basename(path))
+    vid = m.group(1) if m else None
+    cover, source = None, None
+    if artist and title:
+        cover = mb_cover(artist, title)
+        if cover:
+            source = "musicbrainz"
+    if not cover and vid:
+        cover = yt_thumb(vid)
+        if cover:
+            source = "youtube-thumb"
+    if cover:
+        os.makedirs(TMP, exist_ok=True)
+        raw = os.path.join(TMP, "cover.jpg")
+        open(raw, "wb").write(cover)
+        scaled = os.path.join(TMP, "cover800.jpg")
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", raw,
+                        "-vf", "scale='min(800,iw)':-2", "-q:v", "3", scaled],
+                       check=True)
+        cover_path = scaled
+    elif pic:
+        cover_path, source = None, "keep-existing-art"
+    else:
+        print(f"FAIL no cover available: {os.path.basename(path)}")
+        return False
+
+    orig_hash = streamhash(path)
+    out_path = os.path.join(TMP, "out.mp3")
+    if cover_path:
+        cmd = ["ffmpeg", "-y", "-v", "error", "-i", path, "-i", cover_path,
+               "-map", "0:a", "-map", "1:v", "-c:a", "copy", "-c:v", "mjpeg",
+               "-id3v2_version", "3", "-write_id3v1", "1", "-map_metadata", "-1",
+               "-metadata", f"title={title}", "-metadata", f"artist={artist}",
+               "-metadata:s:v", "title=Album cover",
+               "-metadata:s:v", "comment=Cover", out_path]
+    else:
+        cmd = ["ffmpeg", "-y", "-v", "error", "-i", path,
+               "-map", "0:a", "-map", "0:v", "-c", "copy",
+               "-id3v2_version", "3", "-write_id3v1", "1", "-map_metadata", "-1",
+               "-metadata", f"title={title}", "-metadata", f"artist={artist}",
+               out_path]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0:
+        print(f"FAIL ffmpeg {os.path.basename(path)}: {r.stderr[-200:]}")
+        return False
+    new_pic, _t, _a = probe(out_path)
+    if streamhash(out_path) != orig_hash or not new_pic:
+        print(f"FAIL verify: {os.path.basename(path)}")
+        return False
+    if backup_dir:
+        os.makedirs(backup_dir, exist_ok=True)
+        subprocess.run(["cp", "-a", path, os.path.join(backup_dir, os.path.basename(path))],
+                       check=True)
+    os.replace(out_path, path)
+    print(f"OK [{source}] art={new_pic} tags='{artist} - {title}': {os.path.basename(path)}")
+    return True
 
 
 def main():
-    files = {}
-    for f in glob.glob("/home/oehrasa/Music/*.mp3"):
-        m = re.search(r"\[([A-Za-z0-9_-]{11})\]\.mp3$", f)
-        if m:
-            files[m.group(1)] = f
-    for vid, (tartist, ttitle, mbartist, mbtitle) in META.items():
-        path = files.get(vid)
-        if not path:
-            print(f"{vid} SKIP file not found", flush=True)
-            continue
-        orig_hash = streamhash(path)
-        out_path = f"{TMP}/out.mp3"
-        cover_path = f"{TMP}/cover.jpg"
-        source = None
-        new_pic = None
-        if vid == "wpNCSAkJ_YM":
-            # retag only, keep existing embedded art
-            cmd = ["ffmpeg", "-y", "-v", "error", "-i", path,
-                   "-map", "0:a", "-map", "0:v", "-c", "copy",
-                   "-id3v2_version", "3", "-write_id3v1", "1",
-                   "-metadata", f"title={ttitle}", "-metadata", f"artist={tartist}",
-                   out_path]
-            source = "keep-existing-art"
-        else:
-            cover = None
-            if mbartist:
-                cover = mb_cover(mbartist, mbtitle)
-                if cover:
-                    source = "musicbrainz"
-            if not cover:
-                cover = yt_thumb(vid)
-                if cover:
-                    source = "youtube-thumb"
-            if not cover:
-                print(f"{vid} FAIL no cover available", flush=True)
-                continue
-            open(cover_path, "wb").write(cover)
-            # normalize: max width 800, jpeg
-            subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", cover_path,
-                            "-vf", "scale='min(800,iw)':-2", "-q:v", "3",
-                            f"{TMP}/cover800.jpg"], check=True)
-            cmd = ["ffmpeg", "-y", "-v", "error", "-i", path, "-i", f"{TMP}/cover800.jpg",
-                   "-map", "0:a", "-map", "1:v", "-c:a", "copy", "-c:v", "mjpeg",
-                   "-id3v2_version", "3", "-write_id3v1", "1",
-                   "-metadata", f"title={ttitle}", "-metadata", f"artist={tartist}",
-                   "-metadata:s:v", "title=Album cover",
-                   "-metadata:s:v", "comment=Cover", out_path]
-        r = subprocess.run(cmd, capture_output=True, text=True)
-        if r.returncode != 0:
-            print(f"{vid} FAIL ffmpeg: {r.stderr[-200:]}", flush=True)
-            continue
-        new_hash = streamhash(out_path)
-        new_pic = has_pic(out_path)
-        if new_hash != orig_hash or not new_pic:
-            print(f"{vid} FAIL verify hash={orig_hash} vs {new_hash} pic={new_pic}", flush=True)
-            continue
-        os.replace(out_path, path)
-        print(f"{vid} OK [{source}] art={new_pic} tags='{tartist} - {ttitle}'", flush=True)
-        time.sleep(0.3)
+    ap = argparse.ArgumentParser(description="Embed cover art + tags into MP3s")
+    ap.add_argument("files", nargs="*")
+    ap.add_argument("--force-art", action="store_true",
+                    help="redo art even if embedded art already exists")
+    ap.add_argument("--backup-dir", default="",
+                    help="copy originals here before replacing (default: ~/.local/share/music-backup/<ts>)")
+    args = ap.parse_args()
+    files = args.files or sorted(glob.glob(os.path.expanduser("~/Music/*.mp3")))
+    if not files:
+        print("no files to process")
+        return 1
+    import datetime
+    backup_dir = args.backup_dir or os.path.expanduser(
+        f"~/.local/share/music-backup/{datetime.datetime.now():%Y%m%d-%H%M%S}")
+    ok = True
+    for f in files:
+        ok = process(f, args.force_art, backup_dir) and ok
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

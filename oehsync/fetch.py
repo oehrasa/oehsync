@@ -221,7 +221,21 @@ def process(path, force, offset, rename):
     if rename:
         m = re.search(r"\[([A-Za-z0-9_-]{11})\]", os.path.basename(path))
         vid = m.group(1) if m else None
-        new_name = f"{hit['artist']} - {hit['title']}" + (f" [{vid}]" if vid else "") + ".mp3"
+        # preserve variant qualifiers (sped up, slowed, remix, ...) from the
+        # original filename that aren't already in the matched title
+        import unicodedata
+        def _ascii(s):
+            return unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode()
+        quals = []
+        for qm in re.finditer(r"[\(\[]([^\(\)\[\]]*)[\)\]]", os.path.basename(path)):
+            inner = _ascii(qm.group(1)).strip()
+            if re.search(r"\b(sped up|slowed|nightcore|daycore|remix|live|acoustic|instrumental|reverb|8d|lofi|cover)\b",
+                         inner, re.I):
+                if inner.lower() not in hit["title"].lower() and \
+                        inner.lower() not in [q.lower() for q in quals]:
+                    quals.append(inner)
+        suffix = "".join(f" ({q})" for q in quals)
+        new_name = f"{hit['artist']} - {hit['title']}{suffix}" + (f" [{vid}]" if vid else "") + ".mp3"
         new_base = os.path.join(os.path.dirname(path), new_name)
         if os.path.abspath(new_base) != os.path.abspath(path) and not os.path.exists(new_base):
             os.rename(path, new_base)

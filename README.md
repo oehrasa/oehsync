@@ -31,11 +31,13 @@ biglyrics                             # second window: big synced lyrics pane
 
 ```
 ytdl ──► yt-dlp (MP3 + embedded metadata/thumbnail, [VIDEOID] in filename)
-     └─► fetch-lyrics: tags → cleaned filename → YouTube-ID candidates,
-         LRCLIB exact/search matched by duration (±5s; exact artist+title
-         trailer matches accepted up to 45s with --offset), writes
-         "<name>.lrc" sidecar next to the MP3. MP3 bytes are never modified
-         by the fetcher.
+     └─► fetch-lyrics --rename: tags → cleaned filename → YouTube-ID
+         candidates, LRCLIB exact/search matched by duration (±5s; exact
+         artist+title trailer matches accepted up to 45s with --offset),
+         writes "<name>.lrc" sidecar and renames the file to
+         "<matched artist> - <matched title> [<id>].mp3", preserving variant
+         qualifiers (sped up, slowed, remix…) from the original title.
+         MP3 bytes are never modified by the fetcher.
 kew (alt layout) ──► Track view: live visualizer + current lyric line;
                      bottom strip in Library/Playlist/Search views.
 lyrics-sync --mpris ──► follows kew/VLC via MPRIS (playerctl), renders the

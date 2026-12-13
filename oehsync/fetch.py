@@ -89,6 +89,10 @@ def segment_candidates(title, artist):
         if " - " in base:
             a2, t2 = base.split(" - ", 1)
             add(a2, t2)
+            # reversed "Title - Artist, credits..." segments (lyric-video titles):
+            # try the left side as the title with no artist / first right-side artist
+            add("", a2)
+            add(re.split(r"[,&]", t2)[0].strip(), a2)
         if paren_artist:
             add(paren_artist, base)
         add("", base)
@@ -142,9 +146,17 @@ def find_synced(candidates, dur):
             d = lrclib("get", {"artist_name": artist, "track_name": title,
                                "duration": int(round(dur))})
             if isinstance(d, dict) and d.get("syncedLyrics"):
-                return {"lyrics": d["syncedLyrics"], "artist": d.get("artistName", artist),
-                        "title": d.get("trackName", title), "cand_dur": d.get("duration"),
-                        "how": f"exact id={d['id']}"}
+                # LRCLIB /get is fuzzy and may return a different song with a
+                # similar title — only accept if artist/title actually match
+                rt, ra = norm(d.get("trackName")), norm(d.get("artistName"))
+                title_ok = bool(rt) and (rt == norm(title) or rt in norm(title)
+                                         or norm(title) in rt)
+                artist_ok = (not artist or norm(artist) in ra or ra in norm(artist))
+                dur_ok = bool(artist) or abs((d.get("duration") or 99999) - dur) <= 5
+                if title_ok and artist_ok and dur_ok:
+                    return {"lyrics": d["syncedLyrics"], "artist": d.get("artistName", artist),
+                            "title": d.get("trackName", title), "cand_dur": d.get("duration"),
+                            "how": f"exact id={d['id']}"}
         params = {"track_name": title}
         if artist:
             params["artist_name"] = artist
@@ -184,7 +196,43 @@ def shift_lyrics(text, offset):
     return "\n".join(out)
 
 
-def process(path, force, offset, rename):
+def _streamhash(path):
+    r = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-map", "0:a",
+                        "-c", "copy", "-f", "streamhash", "-hash", "md5", "-"],
+                       capture_output=True, text=True)
+    m = re.search(r"MD5=([0-9a-f]+)", r.stdout)
+    return m.group(1) if m else None
+
+
+def retag_file(path, title, artist):
+    """Losslessly rewrite title/artist tags (dropping junk global metadata
+    like uploader descriptions). Audio stream must be bit-identical."""
+    try:
+        probe = subprocess.check_output(
+            ["ffprobe", "-v", "quiet", "-show_entries", "stream=codec_type",
+             "-of", "csv=p=0", path], text=True, timeout=30)
+        has_video = "video" in probe
+    except Exception:
+        has_video = False
+    tmp = path + ".retag.mp3"
+    cmd = ["ffmpeg", "-y", "-v", "error", "-i", path, "-map", "0:a"]
+    if has_video:
+        cmd += ["-map", "0:v"]
+    cmd += ["-c", "copy", "-id3v2_version", "3", "-write_id3v1", "1",
+            "-map_metadata", "-1",
+            "-metadata", f"title={title}", "-metadata", f"artist={artist}", tmp]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0 or _streamhash(tmp) != _streamhash(path):
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        return False
+    os.replace(tmp, path)
+    return True
+
+
+def process(path, force, offset, rename, retag=False, manual_artist="", manual_title=""):
     base = os.path.splitext(path)[0]
     lrc = base + ".lrc"
     if os.path.exists(lrc) and not force:
@@ -193,6 +241,8 @@ def process(path, force, offset, rename):
     dur = ffprobe_dur(path)
     title, artist = ffprobe_tags(path)
     sources = []
+    if manual_title:
+        sources.append(("manual", [(manual_artist, manual_title)]))
     if title:
         sources.append(("tags", segment_candidates(title, artist)))
     fa, ft = from_filename(path)
@@ -218,6 +268,11 @@ def process(path, force, offset, rename):
         return False
     lyrics = shift_lyrics(hit["lyrics"], offset)
     target_base = base
+    if retag and (norm(title) != norm(hit["title"]) or norm(artist) != norm(hit["artist"])):
+        if retag_file(path, hit["title"], hit["artist"]):
+            print(f"retagged -> {hit['artist']} - {hit['title']}")
+        else:
+            print(f"WARNING retag failed, keeping original tags: {os.path.basename(path)}")
     if rename:
         m = re.search(r"\[([A-Za-z0-9_-]{11})\]", os.path.basename(path))
         vid = m.group(1) if m else None
@@ -235,7 +290,11 @@ def process(path, force, offset, rename):
                         inner.lower() not in [q.lower() for q in quals]:
                     quals.append(inner)
         suffix = "".join(f" ({q})" for q in quals)
-        new_name = f"{hit['artist']} - {hit['title']}{suffix}" + (f" [{vid}]" if vid else "") + ".mp3"
+        artist_name = hit["artist"]
+        _parts = [p.strip() for p in artist_name.split(",") if p.strip()]
+        if len(_parts) > 3:  # long songwriter-credit strings -> first artist only
+            artist_name = _parts[0]
+        new_name = f"{artist_name} - {hit['title']}{suffix}" + (f" [{vid}]" if vid else "") + ".mp3"
         new_base = os.path.join(os.path.dirname(path), new_name)
         if os.path.abspath(new_base) != os.path.abspath(path) and not os.path.exists(new_base):
             os.rename(path, new_base)
@@ -255,8 +314,13 @@ def main():
                     help="shift all lyric timestamps by this many seconds")
     ap.add_argument("--rename", action="store_true",
                     help="rename file to '<artist> - <title> [<id>].mp3' from the match")
+    ap.add_argument("--retag", action="store_true",
+                    help="rewrite title/artist ID3 tags from the match (lossless)")
+    ap.add_argument("--artist", default="", help="override artist for matching")
+    ap.add_argument("--title", default="", help="override title for matching")
     args = ap.parse_args()
-    ok = all([process(f, args.force, args.offset, args.rename) for f in args.files])
+    ok = all([process(f, args.force, args.offset, args.rename, args.retag,
+                      args.artist, args.title) for f in args.files])
     return 0 if ok else 1
 
 

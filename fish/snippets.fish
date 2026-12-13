@@ -17,7 +17,7 @@ function ytdl --description "yt-dlp MP3 + synced lyrics sidecar"
     set -l files (yt-dlp -x --no-update --audio-format mp3 --embed-metadata --embed-thumbnail -o "$HOME/Music/%(title)s [%(id)s].%(ext)s" --print "after_move:filepath" $argv)
     for f in $files
         if test -f "$f"
-            fetch-lyrics --rename "$f"
+            fetch-lyrics --rename --retag "$f"
         end
     end
 end

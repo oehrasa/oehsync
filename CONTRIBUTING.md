@@ -27,6 +27,8 @@ Write like a human talking to a busy reader:
   directories are for; assume a competent shell user.
 - **Keep the README lean** (aim < 200 lines). Move depth into linked docs
   (`kew/README-kew.md`, tool `--help`/docstrings), not the front page.
+- **No em dashes in the README**: use a colon, comma, semicolon, or a
+  separate sentence instead.
 - **No personal paths or secrets** in docs, examples, or code — use
   `$HOME` / placeholders (`VIDEO_ID`, `Artist - Title`).
 - Update `CHANGELOG.md` with user-visible changes.

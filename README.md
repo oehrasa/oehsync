@@ -1,6 +1,6 @@
 # oehsync
 
-**Synced lyrics for your local music library** — download with yt-dlp, fetch
+**Synced lyrics for your local music library:** download with yt-dlp, fetch
 timed `.lrc` sidecars from LRCLIB, and follow along in kew or a big-font
 terminal pane. Built for messy, tagless, trailer-named downloads.
 
@@ -9,14 +9,14 @@ terminal pane. Built for messy, tagless, trailer-named downloads.
 
 ## ✨ Features
 
-- 🎵 `ytdl` — download MP3 + tags/art + synced `.lrc` in one step, with a
+- 🎵 `ytdl`: download MP3 + tags/art + synced `.lrc` in one step, with a
   search **picker that ranks official sources first** (Topic / VEVO / soundtrack)
-- 🎯 Smart LRCLIB matching for messy titles — pipe segments, reversed
-  `Title - Artist`, `(X Remix)` artists, trailer-embedded songs — with
+- 🎯 Smart LRCLIB matching for messy titles: pipe segments, reversed
+  `Title - Artist`, `(X Remix)` artists, trailer-embedded songs, with
   fuzzy false-positive guards
 - 🏷️ Clean `Artist - Title [id]` filenames + retagging from the match
   (lossless, audio-hash verified; qualifiers like *sped up* preserved)
-- 🎤 `spdl` — Spotify-sourced alternative via spotDL (official metadata,
+- 🎤 `spdl`: Spotify-sourced alternative via spotDL (official metadata,
   square art, synced sidecar)
 - 🖥️ Display anywhere: kew's alt layout (visualizer + white lyric line) or
   `biglyrics`, a big-font MPRIS follower pane with delta-scroll + snap-back
@@ -57,13 +57,13 @@ kew / biglyrics ─▶ read the sidecar, highlight the current line
 
 ## kew setup (applied by `install.sh`)
 
-- **Alt layout** — visualizer + synced lyric strip in a single window
-- **White lyrics, colourful everything else** — stock album-derived theme
+- **Alt layout:** visualizer + synced lyric strip in a single window
+- **White lyrics, colourful everything else:** stock album-derived theme
   with one line changed (`trackview.lyrics=15`); derivation only touches
   slots 101–104, so 15 passes through while the visualizer stays derived
-- Notifications off, `t` neutralised (it cycles themes by default — moved to `F9`)
+- Notifications off, `t` neutralised (it cycles themes by default; moved to `F9`)
 - ⚠️ kew's **state file overrides kewrc** for theme/colour settings and is
-  rewritten on exit — quit kew before hand-editing either. Details in
+  rewritten on exit. Quit kew before hand-editing either. Details in
   [`kew/README-kew.md`](kew/README-kew.md).
 
 Keybindings: `F3` Library · `F2` Playlist · `F5` Search · `F4` Track view

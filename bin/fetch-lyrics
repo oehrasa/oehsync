@@ -241,7 +241,7 @@ def _streamhash(path):
     return m.group(1) if m else None
 
 
-def retag_file(path, title, artist):
+def retag_file(path, title, artist, album=""):
     """Losslessly rewrite title/artist tags (dropping junk global metadata
     like uploader descriptions). Audio stream must be bit-identical."""
     try:
@@ -257,7 +257,10 @@ def retag_file(path, title, artist):
         cmd += ["-map", "0:v"]
     cmd += ["-c", "copy", "-id3v2_version", "3", "-write_id3v1", "1",
             "-map_metadata", "-1",
-            "-metadata", f"title={title}", "-metadata", f"artist={artist}", tmp]
+            "-metadata", f"title={title}", "-metadata", f"artist={artist}"]
+    if album:
+        cmd += ["-metadata", f"album={album}"]
+    cmd += [tmp]
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0 or _streamhash(tmp) != _streamhash(path):
         try:
@@ -269,7 +272,8 @@ def retag_file(path, title, artist):
     return True
 
 
-def process(path, force, offset, rename, retag=False, manual_artist="", manual_title=""):
+def process(path, force, offset, rename, retag=False, manual_artist="", manual_title="",
+            album=""):
     base = os.path.splitext(path)[0]
     lrc = base + ".lrc"
     if os.path.exists(lrc) and not force:
@@ -311,10 +315,15 @@ def process(path, force, offset, rename, retag=False, manual_artist="", manual_t
         print(f"FAIL no synced lyrics: {os.path.basename(path)} "
               f"(tried {artist} - {title or ft})")
         return False
+    # normalize matched title (strip pipe suffixes like
+    # "| Cyberpunk: Edgerunners 2 (Original Series Soundtrack)" from
+    # soundtrack/VEVO-sourced LRCLIB entries)
+    hit["title"] = clean_title(hit["title"]) or hit["title"]
     lyrics = shift_lyrics(hit["lyrics"], offset)
     target_base = base
-    if retag and (norm(title) != norm(hit["title"]) or norm(artist) != norm(hit["artist"])):
-        if retag_file(path, hit["title"], hit["artist"]):
+    if (retag or album) and (album or norm(title) != norm(hit["title"])
+                             or norm(artist) != norm(hit["artist"])):
+        if retag_file(path, hit["title"], hit["artist"], album):
             print(f"retagged -> {hit['artist']} - {hit['title']}")
         else:
             print(f"WARNING retag failed, keeping original tags: {os.path.basename(path)}")
@@ -353,9 +362,10 @@ def main():
                     help="rewrite title/artist ID3 tags from the match (lossless)")
     ap.add_argument("--artist", default="", help="override artist for matching")
     ap.add_argument("--title", default="", help="override title for matching")
+    ap.add_argument("--album", default="", help="also set album tag when retagging")
     args = ap.parse_args()
     ok = all([process(f, args.force, args.offset, args.rename, args.retag,
-                      args.artist, args.title) for f in args.files])
+                      args.artist, args.title, args.album) for f in args.files])
     return 0 if ok else 1
 
 

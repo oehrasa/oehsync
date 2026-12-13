@@ -3,6 +3,7 @@ README.md
 pyproject.toml
 oehsync/__init__.py
 oehsync/display.py
+oehsync/download.py
 oehsync/fetch.py
 oehsync.egg-info/PKG-INFO
 oehsync.egg-info/SOURCES.txt
@@ -11,4 +12,5 @@ oehsync.egg-info/entry_points.txt
 oehsync.egg-info/requires.txt
 oehsync.egg-info/top_level.txt
 tests/test_display.py
+tests/test_download.py
 tests/test_fetch.py

@@ -18,6 +18,7 @@ translate = ["argostranslate"]
 [project.scripts]
 fetch-lyrics = "oehsync.fetch:main"
 lyrics-sync = "oehsync.display:main"
+ytdl = "oehsync.download:main"
 
 [tool.setuptools.packages.find]
 include = ["oehsync*"]

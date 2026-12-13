@@ -21,12 +21,17 @@ exec fish           # new shell picks up the functions
 Then:
 
 ```fish
-ytdl "ytsearch1:artist title song"   # download MP3 + embedded tags/art + .lrc
+ytdl "Artist - Song Title"           # search picker (official sources ranked ★ first)
 ytdl https://www.youtube.com/watch?v=VIDEO_ID
 kew                                   # browse library (F3), search (F5)
 biglyrics                             # second window: big synced lyrics pane
 spdl "Artist - Song"                  # or a Spotify URL: see below
 ```
+
+Search queries in `ytdl` open a picker over the top 5 YouTube results;
+Topic/VEVO/soundtrack/official channels are starred and recommended
+first (non-interactive shells auto-pick the top-ranked candidate, or use
+`--no-picker` / `OEHSYNC_NO_PICKER=1` for blind first-hit behaviour).
 
 ### Official-source downloads via spotDL (optional)
 

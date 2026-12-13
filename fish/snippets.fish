@@ -12,8 +12,15 @@ function biglyrics --description "big-font kitty window running lyrics-sync --mp
     kitty --override font_size=22 --start-as=maximized --title "♪ lyrics" $HOME/.local/bin/lyrics-sync --mpris $argv
 end
 
-# Download MP3 with embedded metadata + auto-fetch synced .lrc sidecar
-function ytdl --description "yt-dlp MP3 + synced lyrics sidecar"
+# Download MP3 with embedded metadata + auto-fetch synced .lrc sidecar.
+# Search queries go through an interactive picker (official sources ranked
+# first); URLs pass through. Falls back to plain yt-dlp if the oehsync
+# ytdl binary is not installed.
+function ytdl --description "yt-dlp MP3 + synced lyrics sidecar (with search picker)"
+    if test -x $HOME/.local/bin/ytdl
+        $HOME/.local/bin/ytdl $argv
+        return
+    end
     set -l files (yt-dlp -x --no-update --audio-format mp3 --embed-metadata --embed-thumbnail -o "$HOME/Music/%(title)s [%(id)s].%(ext)s" --print "after_move:filepath" $argv)
     for f in $files
         if test -f "$f"

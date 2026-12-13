@@ -21,4 +21,12 @@ function ytdl --description "yt-dlp MP3 + synced lyrics sidecar"
         end
     end
 end
+# spotDL: Spotify query/URL -> MP3 with tags + square art + synced .lrc sidecar.
+# Audio is matched from YouTube Music/YouTube/SoundCloud by Spotify metadata
+# (ISRC/duration), which avoids most fan-made variants. Interactive match
+# picker may appear; if a download ends up without a .lrc, run:
+#   fetch-lyrics <file>
+function spdl --description "spotDL: Spotify -> MP3 + tags + art + .lrc in ~/Music"
+    spotdl --generate-lrc --lyrics synced musixmatch --format mp3 --bitrate 320k --audio youtube-music youtube soundcloud --output "$HOME/Music/{artist} - {title}.{output-ext}" download $argv
+end
 # <<< oehsync snippets end <<<

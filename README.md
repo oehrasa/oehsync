@@ -25,7 +25,20 @@ ytdl "ytsearch1:artist title song"   # download MP3 + embedded tags/art + .lrc
 ytdl https://www.youtube.com/watch?v=VIDEO_ID
 kew                                   # browse library (F3), search (F5)
 biglyrics                             # second window: big synced lyrics pane
+spdl "Artist - Song"                  # or a Spotify URL: see below
 ```
+
+### Official-source downloads via spotDL (optional)
+
+`spdl` wraps [spotDL](https://github.com/spotDL/spotify-downloader)
+(`pipx install spotdl`): it searches by Spotify metadata (ISRC/duration),
+which avoids most fan-made variants that blind YouTube search hits, and
+writes tagged MP3 + square album art + a synced `.lrc` sidecar
+(`--generate-lrc`, Musixmatch/synced provider). Audio is sourced from the
+best-matching YouTube Music/YouTube/SoundCloud upload — metadata is
+official, audio provenance is still YouTube. If a download has no `.lrc`,
+run `fetch-lyrics <file>` as the fallback. For purchased originals
+(Bandcamp etc.), drop the files into `~/Music` and run `fetch-lyrics`.
 
 ## How it works
 

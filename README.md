@@ -1,0 +1,104 @@
+# oehsync
+
+Synced LRC lyrics for a local music library: download with yt-dlp, fetch
+timed lyrics from LRCLIB, and display them in kew (alt layout) or a
+big-font follower pane.
+
+## Quickstart (from scratch)
+
+Prerequisites: `fish`, `kitty`, `ffmpeg`/`ffprobe`, `playerctl`, and
+[kew](https://github.com/ravachol/kew) (Flatpak `com.kewplayer.kew`
+recommended, or native package). `yt-dlp` is used if present.
+
+```bash
+git clone <this repo> ~/Projects/oehsync   # or copy the folder
+cd ~/Projects/oehsync
+chmod +x install.sh
+./install.sh        # links CLIs, appends fish snippets, patches kew config
+exec fish           # new shell picks up the functions
+```
+
+Then:
+
+```fish
+ytdl "ytsearch1:artist title song"   # download MP3 + embedded tags/art + .lrc
+ytdl https://www.youtube.com/watch?v=VIDEO_ID
+kew                                   # browse library (F3), search (F5)
+biglyrics                             # second window: big synced lyrics pane
+```
+
+## How it works
+
+```
+ytdl ──► yt-dlp (MP3 + embedded metadata/thumbnail, [VIDEOID] in filename)
+     └─► fetch-lyrics: tags → cleaned filename → YouTube-ID candidates,
+         LRCLIB exact/search matched by duration (±5s; exact artist+title
+         trailer matches accepted up to 45s with --offset), writes
+         "<name>.lrc" sidecar next to the MP3. MP3 bytes are never modified
+         by the fetcher.
+kew (alt layout) ──► Track view: live visualizer + current lyric line;
+                     bottom strip in Library/Playlist/Search views.
+lyrics-sync --mpris ──► follows kew/VLC via MPRIS (playerctl), renders the
+                     sidecar in a reference-style curses layout.
+```
+
+## kew configuration (applied by install.sh)
+
+- **Alt layout** as `current.layout` (copied from your local kew install,
+  with backup of the previous default).
+- **Lyrics white, everything else album-derived:** stock
+  `albumcolors.theme` with one line changed — `trackview.lyrics=15`
+  (palette bright white). Album derivation only replaces slots 101–104,
+  so 15 passes through untouched while the visualizer (slot 104) and
+  title/artist keep their per-cover colours.
+- `allowNotifications=0`, `visualizerColorType=3` (party).
+- Binds: `t` neutralised to `collapseFolder` (the stock default cycles
+  themes — a common footgun), theme cycling moved to `F9`.
+- **`kewstaterc` overrides `kewrc`** for theme/colorMode/visualizer
+  colour type and is rewritten on exit. The installer patches both files;
+  quit kew before editing either by hand. See `kew/README-kew.md`.
+
+Keybindings in kew (alt layout): `F3` Library, `F2` Playlist, `F5` Search,
+`F4` Track view (**only works while playing**), `Tab`/`Shift+Tab` cycle
+views, `Space` play/pause, `h`/`l` prev/next song, `Ctrl+g`
+enqueue-and-play, `m` lyrics page (static list — prefer Track view).
+
+## Verification checklist
+
+1. `ytdl` a short CC/free video → MP3 in `~/Music` with embedded tags/art
+   and a same-basename `.lrc` (or a clear `FAIL no synced lyrics` report).
+2. `kew` → Library lists the track; play it → Track view shows visualizer
+   + current lyric line in white; seek and confirm the line follows.
+3. `biglyrics` in a second window → follows playback; arrow keys scroll
+   with a relative offset, auto-snapping back to the current line after
+   4s idle (`f` snaps immediately).
+4. Re-run `./install.sh` → idempotent (no duplicate snippets/binds).
+
+## Repository layout
+
+```
+bin/            entry-point wrappers (fetch-lyrics, lyrics-sync)
+oehsync/        importable modules (fetch.py, display.py) — stdlib only
+fish/           snippets appended to config.fish (marker-wrapped)
+kew/            kewrc snippet notes + state-file gotchas (no vendored
+                kew files: theme/layout are generated from your local
+                kew install at install time)
+tools/          phase-2 extras (covers, align, translate) — see below
+install.sh      idempotent installer with backups
+```
+
+## Roadmap (tools/, not in v1 install)
+
+- `tools/embed_covers.py` — MusicBrainz-first cover + tag embedder (YouTube
+  thumbnail fallback), lossless remux with audio-streamhash verification.
+- `tools/align.py` — Whisper-anchor retiming for LRCs whose source edit
+  differs from your file (constant shift or piecewise anchors).
+- `tools/translate_merge.py` — offline Argos MT merge: writes
+  `<name>.en.lrc` + merged `<name>.lrc` from `<name>.lrc.orig` backups.
+
+## License
+
+GPL-3.0-or-later for this project's own code (see `LICENSE`).
+kew, yt-dlp, ffmpeg, Argos etc. are external programs invoked at runtime
+and are **not** bundled; kew's theme/layout files are copied from the
+user's local kew installation by the installer, never redistributed here.

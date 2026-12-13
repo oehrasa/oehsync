@@ -1,0 +1,250 @@
+#!/usr/bin/env python3
+"""Fetch a synced .lrc sidecar for an audio file from LRCLIB.
+
+Usage: fetch-lyrics FILE [FILE...] [--force] [--offset SECONDS] [--rename]
+Matching: ID3 tags -> cleaned filename -> YouTube-ID lookup (yt-dlp).
+Tag titles are split into per-segment candidates (e.g. trailer titles like
+"Show | Song (Artist Remix) | Music Video | Channel"), including an
+artist extracted from a trailing "(X Remix)" parenthetical.
+Accepts synced lyrics within 5s duration normally; matches with a larger
+duration gap (song embedded in a longer video) are accepted as
+"trailer" matches and can be shifted with --offset.
+--rename renames the audio file to "<matched artist> - <matched title> [<id>].mp3".
+"""
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import urllib.parse
+import urllib.request
+
+UA = {"User-Agent": "fetch-lyrics/1.0 (local music library tool)"}
+JUNK = [
+    r"\(official[^)]*\)", r"\[official[^]]*\]", r"\(hd[^)]*\)", r"\[hd[^\]]*\]",
+    r"\(lyrics?[^)]*\)", r"\[lyrics?[^\]]*\]", r"\(music video[^)]*\)",
+    r"\(audio\)", r"\[amv[^\]]*\]", r"\(sped up[^)]*\)", r"\(slowed[^)]*\)",
+    r"\(nightcore[^)]*\)", r"\[nightcore[^\]]*\]",
+]
+TS = re.compile(r"\[(\d+):(\d+(?:\.\d+)?)\](.*)")
+
+
+def ffprobe_tags(path):
+    try:
+        out = subprocess.check_output(
+            ["ffprobe", "-v", "quiet", "-show_entries",
+             "format_tags=title,artist", "-of", "json", path],
+            text=True, timeout=30)
+        tags = (json.loads(out).get("format", {}) or {}).get("tags", {}) or {}
+        return tags.get("title", "").strip(), tags.get("artist", "").strip()
+    except Exception:
+        return "", ""
+
+
+def ffprobe_dur(path):
+    try:
+        return float(subprocess.check_output(
+            ["ffprobe", "-v", "quiet", "-show_entries", "format=duration",
+             "-of", "csv=p=0", path], text=True, timeout=30).strip())
+    except Exception:
+        return 0.0
+
+
+def clean_seg(t):
+    t = re.sub(r"\[[A-Za-z0-9_-]{11}\]", " ", t)
+    for pat in JUNK:
+        t = re.sub(pat, " ", t, flags=re.I)
+    return re.sub(r"\s+", " ", t).strip(" -–—")
+
+
+def clean_title(t):
+    # first segment before a pipe separator
+    t = t.split("｜")[0].split("|")[0]
+    return clean_seg(t)
+
+
+def segment_candidates(title, artist):
+    """(artist, title) candidates from a possibly pipe-separated title."""
+    out = []
+
+    def add(a, t):
+        a, t = (a or "").strip(), clean_seg(t or "")
+        if t and (a, t) not in out:
+            out.append((a, t))
+
+    add(artist, clean_title(title))
+    for seg in re.split(r"[|｜]", title):
+        seg = clean_seg(seg)
+        if not seg:
+            continue
+        m = re.search(r"\(([^()]*)\)\s*$", seg)
+        base, paren_artist = seg, ""
+        if m:
+            inside = m.group(1)
+            paren_artist = re.sub(
+                r"\b(Remix|Live|Edit|Version|Remaster(?:ed)?)\b.*$", "",
+                inside, flags=re.I).strip()
+            base = seg[:m.start()].strip()
+        if " - " in base:
+            a2, t2 = base.split(" - ", 1)
+            add(a2, t2)
+        if paren_artist:
+            add(paren_artist, base)
+        add("", base)
+        add(artist, base)
+    return out
+
+
+def from_filename(path):
+    name = clean_title(os.path.splitext(os.path.basename(path))[0])
+    if " - " in name:
+        artist, title = name.split(" - ", 1)
+        return artist.strip(), title.strip()
+    return "", name
+
+
+def from_youtube_id(vid):
+    try:
+        out = subprocess.check_output(
+            ["yt-dlp", "--no-playlist", "--no-update", "--print",
+             "%(title)s\t%(artist)s\t%(duration)s",
+             f"https://www.youtube.com/watch?v={vid}"],
+            text=True, stderr=subprocess.DEVNULL, timeout=60).strip()
+        parts = out.split("\t")
+        title = parts[0] if parts else ""
+        artist = parts[1].strip() if len(parts) > 1 and parts[1] not in ("NA", "") else ""
+        return artist, title
+    except Exception:
+        return "", ""
+
+
+def lrclib(path, params):
+    url = "https://lrclib.net/api/" + path + "?" + urllib.parse.urlencode(params)
+    req = urllib.request.Request(url, headers=UA)
+    try:
+        with urllib.request.urlopen(req, timeout=25) as r:
+            return json.load(r)
+    except Exception:
+        return None
+
+
+def norm(s):
+    return re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
+
+
+def find_synced(candidates, dur):
+    """Return dict(lyrics, artist, title, cand_dur, how) or None."""
+    for artist, title in candidates:
+        if not title:
+            continue
+        if dur:
+            d = lrclib("get", {"artist_name": artist, "track_name": title,
+                               "duration": int(round(dur))})
+            if isinstance(d, dict) and d.get("syncedLyrics"):
+                return {"lyrics": d["syncedLyrics"], "artist": d.get("artistName", artist),
+                        "title": d.get("trackName", title), "cand_dur": d.get("duration"),
+                        "how": f"exact id={d['id']}"}
+        params = {"track_name": title}
+        if artist:
+            params["artist_name"] = artist
+        res = lrclib("search", params)
+        if isinstance(res, list):
+            cands = [c for c in res if c.get("syncedLyrics")]
+            cands.sort(key=lambda c: abs((c.get("duration") or 99999) - dur))
+            for c in cands:
+                cdur = c.get("duration") or 0
+                diff = abs(cdur - dur) if dur else 999
+                exact = (norm(c.get("trackName")) == norm(title) and
+                         (not artist or norm(artist) in norm(c.get("artistName", "")) or
+                          norm(c.get("artistName", "")) in norm(artist)))
+                if diff <= 5:
+                    return {"lyrics": c["syncedLyrics"], "artist": c.get("artistName", artist),
+                            "title": c.get("trackName", title), "cand_dur": cdur,
+                            "how": f"search id={c['id']} dur={cdur}"}
+                if exact and diff <= 45:
+                    return {"lyrics": c["syncedLyrics"], "artist": c.get("artistName", artist),
+                            "title": c.get("trackName", title), "cand_dur": cdur,
+                            "how": f"trailer id={c['id']} dur={cdur} diff={diff:.0f}s"}
+    return None
+
+
+def shift_lyrics(text, offset):
+    if not offset:
+        return text
+    out = []
+    for line in text.splitlines():
+        m = TS.match(line.strip())
+        if m:
+            t = int(m.group(1)) * 60 + float(m.group(2)) + offset
+            mm = int(t // 60)
+            out.append(f"[{mm:02d}:{t-mm*60:05.2f}]{m.group(3)}")
+        elif line.strip():
+            out.append(line)
+    return "\n".join(out)
+
+
+def process(path, force, offset, rename):
+    base = os.path.splitext(path)[0]
+    lrc = base + ".lrc"
+    if os.path.exists(lrc) and not force:
+        print(f"skip (exists): {os.path.basename(lrc)}")
+        return True
+    dur = ffprobe_dur(path)
+    title, artist = ffprobe_tags(path)
+    sources = []
+    if title:
+        sources.append(("tags", segment_candidates(title, artist)))
+    fa, ft = from_filename(path)
+    if ft:
+        sources.append(("filename", [(fa, ft)]))
+    hit = None
+    source = ""
+    for source, cands in sources:
+        hit = find_synced(cands, dur)
+        if hit:
+            break
+    if not hit:
+        m = re.search(r"\[([A-Za-z0-9_-]{11})\]", os.path.basename(path))
+        if m:
+            a2, t2 = from_youtube_id(m.group(1))
+            if t2:
+                hit = find_synced(segment_candidates(t2, a2), dur)
+                if hit:
+                    source = "youtube-id"
+    if not hit:
+        print(f"FAIL no synced lyrics: {os.path.basename(path)} "
+              f"(tried {artist} - {title or ft})")
+        return False
+    lyrics = shift_lyrics(hit["lyrics"], offset)
+    target_base = base
+    if rename:
+        m = re.search(r"\[([A-Za-z0-9_-]{11})\]", os.path.basename(path))
+        vid = m.group(1) if m else None
+        new_name = f"{hit['artist']} - {hit['title']}" + (f" [{vid}]" if vid else "") + ".mp3"
+        new_base = os.path.join(os.path.dirname(path), new_name)
+        if os.path.abspath(new_base) != os.path.abspath(path) and not os.path.exists(new_base):
+            os.rename(path, new_base)
+            path, target_base = new_base, os.path.splitext(new_base)[0]
+            print(f"renamed -> {new_name}")
+    with open(target_base + ".lrc", "w", encoding="utf-8") as f:
+        f.write(lyrics.rstrip() + "\n")
+    print(f"OK [{source}] {hit['artist']} - {hit['title']}: {hit['how']}")
+    return True
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Fetch synced .lrc sidecar from LRCLIB")
+    ap.add_argument("files", nargs="+")
+    ap.add_argument("--force", action="store_true", help="refetch even if .lrc exists")
+    ap.add_argument("--offset", type=float, default=0.0,
+                    help="shift all lyric timestamps by this many seconds")
+    ap.add_argument("--rename", action="store_true",
+                    help="rename file to '<artist> - <title> [<id>].mp3' from the match")
+    args = ap.parse_args()
+    ok = all([process(f, args.force, args.offset, args.rename) for f in args.files])
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,24 @@
+# >>> oehsync snippets start >>>
+# Synced-lyrics music workflow: ytdl (download+fetch), kew, biglyrics.
+# Requires: yt-dlp, ffmpeg, fetch-lyrics + lyrics-sync on PATH (see install.sh),
+# and kew (flatpak com.kewplayer.kew or native) for playmusic.
+
+function playmusic --description "kew player: no args=browse library, args=search-play"
+    flatpak run com.kewplayer.kew $argv
+end
+
+# Big-font synced lyrics pane (follows kew/vlc via MPRIS): biglyrics [--player NAME]
+function biglyrics --description "big-font kitty window running lyrics-sync --mpris"
+    kitty --override font_size=22 --start-as=maximized --title "♪ lyrics" $HOME/.local/bin/lyrics-sync --mpris $argv
+end
+
+# Download MP3 with embedded metadata + auto-fetch synced .lrc sidecar
+function ytdl --description "yt-dlp MP3 + synced lyrics sidecar"
+    set -l files (yt-dlp -x --no-update --audio-format mp3 --embed-metadata --embed-thumbnail -o "$HOME/Music/%(title)s [%(id)s].%(ext)s" --print "after_move:filepath" $argv)
+    for f in $files
+        if test -f "$f"
+            fetch-lyrics "$f"
+        end
+    end
+end
+# <<< oehsync snippets end <<<

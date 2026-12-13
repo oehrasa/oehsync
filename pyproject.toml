@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "oehsync"
+version = "0.1.0"
+description = "Synced LRC lyrics for a local music library: fetch, display, align, translate"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "GPL-3.0-or-later" }
+dependencies = []
+
+[project.optional-dependencies]
+align = ["faster-whisper"]
+translate = ["argostranslate"]
+
+[project.scripts]
+fetch-lyrics = "oehsync.fetch:main"
+lyrics-sync = "oehsync.display:main"
+
+[tool.setuptools.packages.find]
+include = ["oehsync*"]

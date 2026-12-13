@@ -17,6 +17,7 @@ import os
 import re
 import subprocess
 import sys
+import unicodedata
 import urllib.parse
 import urllib.request
 
@@ -62,6 +63,21 @@ def clean_title(t):
     # first segment before a pipe separator
     t = t.split("｜")[0].split("|")[0]
     return clean_seg(t)
+
+
+def extract_qualifiers(name, matched_title):
+    """Variant qualifiers in parens/brackets of a filename (sped up, slowed,
+    remix, ...) normalized to ASCII, excluding any already in matched_title."""
+    quals = []
+    for qm in re.finditer(r"[\(\[]([^\(\)\[\]]*)[\)\]]", name):
+        inner = unicodedata.normalize("NFKD", qm.group(1)).encode(
+            "ascii", "ignore").decode().strip()
+        if re.search(r"\b(sped up|slowed|nightcore|daycore|remix|live|acoustic|instrumental|reverb|8d|lofi|cover)\b",
+                     inner, re.I):
+            if inner.lower() not in matched_title.lower() and \
+                    inner.lower() not in [q.lower() for q in quals]:
+                quals.append(inner)
+    return quals
 
 
 def segment_candidates(title, artist):
@@ -278,17 +294,7 @@ def process(path, force, offset, rename, retag=False, manual_artist="", manual_t
         vid = m.group(1) if m else None
         # preserve variant qualifiers (sped up, slowed, remix, ...) from the
         # original filename that aren't already in the matched title
-        import unicodedata
-        def _ascii(s):
-            return unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode()
-        quals = []
-        for qm in re.finditer(r"[\(\[]([^\(\)\[\]]*)[\)\]]", os.path.basename(path)):
-            inner = _ascii(qm.group(1)).strip()
-            if re.search(r"\b(sped up|slowed|nightcore|daycore|remix|live|acoustic|instrumental|reverb|8d|lofi|cover)\b",
-                         inner, re.I):
-                if inner.lower() not in hit["title"].lower() and \
-                        inner.lower() not in [q.lower() for q in quals]:
-                    quals.append(inner)
+        quals = extract_qualifiers(os.path.basename(path), hit["title"])
         suffix = "".join(f" ({q})" for q in quals)
         artist_name = hit["artist"]
         _parts = [p.strip() for p in artist_name.split(",") if p.strip()]

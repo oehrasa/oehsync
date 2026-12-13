@@ -1,0 +1,61 @@
+import oehsync.fetch as fx
+
+
+def test_clean_title_pipe():
+    assert fx.clean_title("A | B | C") == "A"
+    assert fx.clean_title("[HD] Song (Official Video)") == "Song"
+
+
+def test_candidates_trailer_title():
+    cands = fx.segment_candidates(
+        "Cyberpunk: Edgerunners 2 | High Forever (Marlon Hoffstadt Remix) "
+        "| Music Video | Netflix", "Netflix")
+    assert ("Marlon Hoffstadt", "High Forever") in cands
+    assert ("", "High Forever") in cands
+
+
+def test_candidates_reversed_title_artist():
+    cands = fx.segment_candidates(
+        "In Love With Myself - Petite Meller, Kalman Chodakiewitz, "
+        "Eli Shiffman, (Cyberpunk: Edgerunners 2)", "LatinHype")
+    assert ("Petite Meller", "In Love With Myself") in cands
+    assert ("", "In Love With Myself") in cands
+
+
+def test_extract_qualifiers():
+    q = fx.extract_qualifiers(
+        "doja cat - 4morant [ sped up ] [RMQFALe3CIA].mp3",
+        "4 Morant (Better Luck Next Time)")
+    assert q == ["sped up"]
+    # already present in matched title -> not duplicated
+    q2 = fx.extract_qualifiers(
+        "Song (Marlon Hoffstadt Remix) [abc12345678].mp3",
+        "High Forever (Marlon Hoffstadt Remix)")
+    assert q2 == []
+
+
+def test_shift_lyrics():
+    out = fx.shift_lyrics("[00:50.84]Gumpalan awan\n[01:03.47]Senyuman", 5.4)
+    assert out.splitlines()[0].startswith("[00:56.24]")
+    assert out.splitlines()[1].startswith("[01:08.87]")
+
+
+def test_find_synced_rejects_fuzzy_wrong_artist(monkeypatch):
+    def fake_lrclib(path, params):
+        if path == "get" and params.get("artist_name") == "LatinHype":
+            return {"id": 1, "artistName": "Zara Larsson",
+                    "trackName": "In Love With Myself", "duration": 166.0,
+                    "syncedLyrics": "[00:01.00] wrong song"}
+        if path == "get" and params.get("artist_name") == "Petite Meller":
+            return {"id": 2, "artistName": "Petite Meller",
+                    "trackName": "In Love With Myself", "duration": 173.0,
+                    "syncedLyrics": "[00:09.15] Looking out from afar"}
+        return []
+
+    monkeypatch.setattr(fx, "lrclib", fake_lrclib)
+    cands = [("LatinHype", "In Love With Myself - Petite Meller, Kalman (Cyberpunk: Edgerunners 2)"),
+             ("Petite Meller", "In Love With Myself")]
+    hit = fx.find_synced(cands, 173.0)
+    assert hit is not None
+    assert hit["artist"] == "Petite Meller"
+    assert "wrong song" not in hit["lyrics"]

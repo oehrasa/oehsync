@@ -1,0 +1,6 @@
+
+[align]
+faster-whisper
+
+[translate]
+argostranslate

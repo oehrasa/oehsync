@@ -1,0 +1,3 @@
+[console_scripts]
+fetch-lyrics = oehsync.fetch:main
+lyrics-sync = oehsync.display:main

@@ -84,9 +84,13 @@ def segment_candidates(title, artist):
     """(artist, title) candidates from a possibly pipe-separated title."""
     out = []
 
+    junk_titles = {"music video", "official audio", "official music video",
+                   "lyrics", "lyric video", "mv", "audio", "visualizer",
+                   "visualiser", "official lyric video"}
+
     def add(a, t):
         a, t = (a or "").strip(), clean_seg(t or "")
-        if t and (a, t) not in out:
+        if t and norm(t) not in junk_titles and (a, t) not in out:
             out.append((a, t))
 
     add(artist, clean_title(title))
@@ -153,8 +157,26 @@ def norm(s):
     return re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
 
 
-def find_synced(candidates, dur):
-    """Return dict(lyrics, artist, title, cand_dur, how) or None."""
+def _match_text(req, cand):
+    """Loose equality/containment for artist/title matching. Falls back to
+    raw string compare when normalization strips everything (e.g. pure
+    CJK text norm()s to '')."""
+    r = (req or "").strip().lower()
+    c = (cand or "").strip().lower()
+    if not r:
+        return True
+    if not c:
+        return False
+    nr, nc = norm(r), norm(c)
+    if nr and nc:
+        return nr == nc or nr in nc or nc in nr
+    return r == c or r in c or c in r
+
+
+def find_synced(candidates, dur, allow_trailer=True):
+    """Return dict(lyrics, artist, title, cand_dur, how) or None.
+    With allow_trailer=False, matches whose duration differs by >5s are
+    rejected (weak/trailer matches are tried only in a second pass)."""
     for artist, title in candidates:
         if not title:
             continue
@@ -164,11 +186,11 @@ def find_synced(candidates, dur):
             if isinstance(d, dict) and d.get("syncedLyrics"):
                 # LRCLIB /get is fuzzy and may return a different song with a
                 # similar title — only accept if artist/title actually match
-                rt, ra = norm(d.get("trackName")), norm(d.get("artistName"))
-                title_ok = bool(rt) and (rt == norm(title) or rt in norm(title)
-                                         or norm(title) in rt)
-                artist_ok = (not artist or norm(artist) in ra or ra in norm(artist))
+                title_ok = _match_text(title, d.get("trackName"))
+                artist_ok = (not artist) or _match_text(artist, d.get("artistName"))
                 dur_ok = bool(artist) or abs((d.get("duration") or 99999) - dur) <= 5
+                if not allow_trailer and abs((d.get("duration") or 99999) - dur) > 5:
+                    dur_ok = False
                 if title_ok and artist_ok and dur_ok:
                     return {"lyrics": d["syncedLyrics"], "artist": d.get("artistName", artist),
                             "title": d.get("trackName", title), "cand_dur": d.get("duration"),
@@ -183,14 +205,13 @@ def find_synced(candidates, dur):
             for c in cands:
                 cdur = c.get("duration") or 0
                 diff = abs(cdur - dur) if dur else 999
-                exact = (norm(c.get("trackName")) == norm(title) and
-                         (not artist or norm(artist) in norm(c.get("artistName", "")) or
-                          norm(c.get("artistName", "")) in norm(artist)))
-                if diff <= 5:
+                exact = (_match_text(title, c.get("trackName")) and
+                         ((not artist) or _match_text(artist, c.get("artistName"))))
+                if diff <= 5 and exact:
                     return {"lyrics": c["syncedLyrics"], "artist": c.get("artistName", artist),
                             "title": c.get("trackName", title), "cand_dur": cdur,
                             "how": f"search id={c['id']} dur={cdur}"}
-                if exact and diff <= 45:
+                if exact and allow_trailer and bool(artist) and diff <= 45:
                     return {"lyrics": c["syncedLyrics"], "artist": c.get("artistName", artist),
                             "title": c.get("trackName", title), "cand_dur": cdur,
                             "how": f"trailer id={c['id']} dur={cdur} diff={diff:.0f}s"}
@@ -264,20 +285,28 @@ def process(path, force, offset, rename, retag=False, manual_artist="", manual_t
     fa, ft = from_filename(path)
     if ft:
         sources.append(("filename", [(fa, ft)]))
-    hit = None
-    source = ""
-    for source, cands in sources:
-        hit = find_synced(cands, dur)
-        if hit:
-            break
+    def try_sources(src_list, allow_trailer):
+        for src_name, cands in src_list:
+            hit = find_synced(cands, dur, allow_trailer=allow_trailer)
+            if hit:
+                return hit, src_name
+        return None, ""
+
+    # pass 1: strong matches only (duration within 5s), incl. YouTube-ID source
+    hit, source = try_sources(sources, allow_trailer=False)
+    yt_cands = None
     if not hit:
         m = re.search(r"\[([A-Za-z0-9_-]{11})\]", os.path.basename(path))
         if m:
             a2, t2 = from_youtube_id(m.group(1))
             if t2:
-                hit = find_synced(segment_candidates(t2, a2), dur)
-                if hit:
-                    source = "youtube-id"
+                yt_cands = segment_candidates(t2, a2)
+                hit, source = try_sources([("youtube-id", yt_cands)],
+                                          allow_trailer=False)
+    # pass 2: trailer-tolerant matches, YouTube-ID candidates first
+    if not hit:
+        ordered = ([("youtube-id", yt_cands)] if yt_cands else []) + sources
+        hit, source = try_sources(ordered, allow_trailer=True)
     if not hit:
         print(f"FAIL no synced lyrics: {os.path.basename(path)} "
               f"(tried {artist} - {title or ft})")

@@ -113,6 +113,28 @@ install.sh      idempotent installer with backups
 - `tools/translate_merge.py` — offline Argos MT merge: writes
   `<name>.en.lrc` + merged `<name>.lrc` from `<name>.lrc.orig` backups.
 
+## Related tools (and why this exists)
+
+Every piece of this pipeline exists somewhere; no single tool covers
+the yt-dlp-collected, tagless, misnamed, alternate-edit reality:
+
+- **lrcget-cli** — excellent batch sidecar downloader for *tagged*
+  libraries (parallel, watch mode, optional embed). Tested: it fails
+  outright on tagless files (`No title was found`) and has no YouTube-ID
+  recovery, trailer tolerance, retag/rename, translation or retiming.
+- **spotDL** — Spotify-sourced downloads with embedded tags/art/lyrics
+  (our `spdl` wrapper uses it as the official-source alternative).
+- **beets** (+ lyrics/lrclib, fetchart, mbsync plugins) — full library
+  manager paradigm (MusicBrainz matching, renames/moves your files).
+  Powerful if you adopt beets wholesale; heavy for loose singles.
+- **syncedlyrics** — provider library (LRCLIB/Musixmatch/Genius) that
+  this fetcher's API usage mirrors; no file pipeline of its own.
+- **mpv-lrc / lyrics-in-terminal / termusic** — in-player or plain-lyrics
+  displays; ours is a synced *sidecar follower* (MPRIS) for kew/VLC.
+- **turbo-lyrics / WhisperX** — forced alignment of known lyrics, but
+  built around isolated vocal stems + wav2vec2 models; our `align`
+  tool (phase 2) uses lightweight Whisper segment anchors instead.
+
 ## License
 
 GPL-3.0-or-later for this project's own code (see `LICENSE`).

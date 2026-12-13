@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "oehsync"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Synced LRC lyrics for a local music library: fetch, display, align, translate"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -19,6 +19,9 @@ translate = ["argostranslate"]
 fetch-lyrics = "oehsync.fetch:main"
 lyrics-sync = "oehsync.display:main"
 ytdl = "oehsync.download:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "oehsync.__version__" }
 
 [tool.setuptools.packages.find]
 include = ["oehsync*"]

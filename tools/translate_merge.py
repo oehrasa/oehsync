@@ -98,7 +98,7 @@ def load_translator(src):
 
 def find_mp3(vid):
     needle = f"[{vid}]"
-    for f in glob.glob("/home/oehrasa/Music/*.mp3"):
+    for f in glob.glob(os.path.expanduser("~/Music/*.mp3")):
         if needle in f:
             return f
     return None

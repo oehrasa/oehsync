@@ -80,6 +80,12 @@ def extract_qualifiers(name, matched_title):
     return quals
 
 
+def sanitize_component(s):
+    """Make a string safe as one filename component (no path separators)."""
+    s = re.sub(r"[/\\\x00-\x1f]", "-", s or "").strip()
+    return s.strip(".") or "unknown"
+
+
 def segment_candidates(title, artist):
     """(artist, title) candidates from a possibly pipe-separated title."""
     out = []
@@ -338,7 +344,9 @@ def process(path, force, offset, rename, retag=False, manual_artist="", manual_t
         _parts = [p.strip() for p in artist_name.split(",") if p.strip()]
         if len(_parts) > 3:  # long songwriter-credit strings -> first artist only
             artist_name = _parts[0]
-        new_name = f"{artist_name} - {hit['title']}{suffix}" + (f" [{vid}]" if vid else "") + ".mp3"
+        safe_title = sanitize_component(f"{hit['title']}{suffix}")
+        new_name = f"{sanitize_component(artist_name)} - {safe_title}" + \
+            (f" [{vid}]" if vid else "") + ".mp3"
         new_base = os.path.join(os.path.dirname(path), new_name)
         if os.path.abspath(new_base) != os.path.abspath(path) and not os.path.exists(new_base):
             os.rename(path, new_base)

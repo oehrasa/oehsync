@@ -1,6 +1,13 @@
 import oehsync.fetch as fx
 
 
+def test_sanitize_component():
+    assert fx.sanitize_component("AC/DC") == "AC-DC"
+    assert fx.sanitize_component("a/b\\c") == "a-b-c"
+    assert fx.sanitize_component("...") == "unknown"
+    assert fx.sanitize_component("Normal Title") == "Normal Title"
+
+
 def test_clean_title_pipe():
     assert fx.clean_title("A | B | C") == "A"
     assert fx.clean_title("[HD] Song (Official Video)") == "Song"

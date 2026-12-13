@@ -17,6 +17,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.parse
 import urllib.request
@@ -25,7 +26,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import oehsync.fetch as fx  # noqa: E402
 
 UA = {"User-Agent": "oehsync-cover-embed/1.0 (local library tool)"}
-TMP = "/tmp/opencode/embedtmp"
+TMP = os.path.join(tempfile.gettempdir(), "oehsync-embedtmp")
 
 
 def fetch(url, timeout=30):

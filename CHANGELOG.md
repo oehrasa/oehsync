@@ -10,8 +10,9 @@
   embedder for arbitrary files.
 - `lyrics-audit`: library coverage/timing audit tool.
 - `ytdl --replace <OLD> <new URL|search>`: swap in a better source for an
-  existing file (staged download; old sidecars/art carried over when the
-  duration matches, fresh lyrics otherwise; old file kept on any failure).
+  existing file (staged download; old sidecars carried over when the
+  duration matches, fresh lyrics otherwise; thumbnail regenerated unless
+  `--keep-art`; old file kept on any failure).
 - `spdl` fish wrapper for spotDL (Spotify-sourced downloads).
 - fetch: two-pass strong/trailer matching, junk-segment filtering,
   fuzzy-match validation, `--retag`.

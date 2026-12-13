@@ -15,8 +15,9 @@ Usage: ytdl [yt-dlp options] <URL|search text>...
            one is downloaded and its lyrics resolved: sidecars (incl.
            translations / hand-retimed .lrc) are carried over when the
            duration matches within 2s, otherwise the freshly fetched .lrc
-           is used. Embedded cover art is preserved (--new-art to keep the
-           downloaded thumbnail instead).
+           is used. The thumbnail is regenerated from the new source by
+           default (--keep-art preserves the old embedded cover;
+           --new-art explicitly selects the default).
 """
 import glob
 import json
@@ -193,11 +194,13 @@ SIDECAR_SUFFIXES = (".lrc", ".en.lrc", ".lrc.orig")
 
 
 def extract_replace(argv):
-    """Pull --replace/--old (and --new-art) out of argv.
+    """Pull --replace/--old (and art flags) out of argv.
 
-    Returns (spec_or_None, keep_new_art, remaining_argv). Raises ValueError
-    when --replace has no OLD argument."""
-    spec, keep_new_art, out = None, False, []
+    Returns (spec_or_None, keep_old_art, remaining_argv). The thumbnail is
+    regenerated from the new source unless --keep-art is given; --new-art
+    explicitly selects that default. Raises ValueError when --replace has
+    no OLD argument."""
+    spec, keep_old_art, out = None, False, []
     i = 0
     while i < len(argv):
         a = argv[i]
@@ -211,13 +214,16 @@ def extract_replace(argv):
             if not spec:
                 raise ValueError("--replace needs an OLD file, [VIDEOID], URL, or filename substring")
             i += 1
+        elif a == "--keep-art":
+            keep_old_art = True
+            i += 1
         elif a == "--new-art":
-            keep_new_art = True
+            keep_old_art = False
             i += 1
         else:
             out.append(a)
             i += 1
-    return spec, keep_new_art, out
+    return spec, keep_old_art, out
 
 
 def _spec_video_id(spec):
@@ -324,7 +330,7 @@ def _download(resolved, template):
     return files, proc.returncode
 
 
-def _replace(old_path, resolved, keep_new_art):
+def _replace(old_path, resolved, keep_old_art):
     """Stage, verify, then swap a replacement download in for old_path."""
     music_dir = os.path.dirname(os.path.abspath(old_path))
     old_base = os.path.splitext(old_path)[0]
@@ -372,8 +378,12 @@ def _replace(old_path, resolved, keep_new_art):
         elif diff is not None:
             print(f"WARNING duration differs by {diff:.1f}s: using fresh .lrc only; "
                   "old .en.lrc/.lrc.orig not carried (run lyrics-translate/lyrics-align if needed)")
-        if not keep_new_art and preserve_art(old_path, staged, staging):
+        if keep_old_art and preserve_art(old_path, staged, staging):
             print("preserved embedded cover art from old file")
+        elif not _has_picture(staged) and preserve_art(old_path, staged, staging):
+            print("new source had no thumbnail; kept old embedded cover art")
+        elif not keep_old_art:
+            print("thumbnail regenerated from new source")
         # swap: park old (+sidecars), install new, restore on failure
         parked = []
         try:
@@ -415,7 +425,7 @@ def main(argv=None):
     picker = "--no-picker" not in argv and not os.environ.get("OEHSYNC_NO_PICKER")
     argv = [a for a in argv if a != "--no-picker"]
     try:
-        replace_spec, keep_new_art, argv = extract_replace(argv)
+        replace_spec, keep_old_art, argv = extract_replace(argv)
     except ValueError as e:
         print(f"ytdl: {e}")
         return 2
@@ -435,7 +445,7 @@ def main(argv=None):
     except AbortDownload:
         return 130
     if old_path is not None:
-        return _replace(old_path, resolved, keep_new_art)
+        return _replace(old_path, resolved, keep_old_art)
     template = os.path.expanduser("~/Music/%(title)s [%(id)s].%(ext)s")
     files, rc = _download(resolved, template)
     if rc not in (0, 101):  # 101 = partial playlist errors

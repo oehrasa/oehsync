@@ -51,7 +51,8 @@ def test_extract_replace_forms():
         ("KvMY1uzSC1E", False, ["https://youtu.be/x"])
     assert dl.extract_replace(["https://youtu.be/x", "--old=KvMY1uzSC1E"]) == \
         ("KvMY1uzSC1E", False, ["https://youtu.be/x"])
-    assert dl.extract_replace(["--new-art", "https://youtu.be/x"]) == (None, True, ["https://youtu.be/x"])
+    assert dl.extract_replace(["--new-art", "https://youtu.be/x"]) == (None, False, ["https://youtu.be/x"])
+    assert dl.extract_replace(["--keep-art", "https://youtu.be/x"]) == (None, True, ["https://youtu.be/x"])
     assert dl.extract_replace(["https://youtu.be/x"]) == (None, False, ["https://youtu.be/x"])
     try:
         dl.extract_replace(["--replace"])

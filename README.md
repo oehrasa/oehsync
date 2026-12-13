@@ -36,7 +36,7 @@ exec fish
 ytdl "Artist - Song Title"                 # picker: ★ = official source, Enter = recommended
 ytdl https://www.youtube.com/watch?v=...   # exact version, no picker
 ytdl --replace <[VIDEOID]|filename substring> <URL|search>
-                                           # swap in a better source; old file stays put until the new one checks out (sidecars/art carried over when durations match)
+                                           # swap in a better source; old file stays put until the new one checks out (sidecars carried over when durations match; thumbnail regenerated unless --keep-art)
 kew                                        # F3 library → play → F4 track view
 biglyrics                                  # optional second window: big lyrics pane
 spdl "Artist - Song"                       # Spotify source (pipx install spotdl)

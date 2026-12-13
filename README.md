@@ -67,13 +67,14 @@ kew / biglyrics ─▶ read the sidecar, highlight the current line
 Keybindings: `F3` Library · `F2` Playlist · `F5` Search · `F4` Track view
 (while playing) · `Tab` cycle views · `Space` play/pause · `h`/`l` prev/next
 
-## Extra tools (`tools/`, not installed by default)
+## Extra tools (package modules; extras deps)
 
-| Tool | What it does |
+| Command | What it does |
 |---|---|
-| `embed_covers.py` | MusicBrainz-first cover-art + tag embedder (YouTube fallback) |
-| `align.py` | Retime an `.lrc` to a different edit via Whisper anchors (`shift`/`piecewise`/`verify`) |
-| `translate_merge.py` | Offline Argos translation merged into `.lrc` lines (+ `.en.lrc`) |
+| `lyrics-covers` | MusicBrainz-first cover-art + tag embedder (YouTube fallback) |
+| `lyrics-align` | Retime an `.lrc` to a different edit via Whisper anchors (`shift`/`piecewise`/`verify`) |
+| `lyrics-translate` | Offline Argos translation merged into `.lrc` lines (+ `.en.lrc`) |
+| `lyrics-audit` | Library sweep: art/tags/sidecar coverage + timing-sanity flags |
 
 ## Related tools
 
@@ -90,11 +91,11 @@ Keybindings: `F3` Library · `F2` Playlist · `F5` Search · `F4` Track view
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -e . pytest
-.venv/bin/pytest          # 18 tests, no network needed
+.venv/bin/pytest          # tests, no network needed
 ```
 
-Layout: `bin/` wrappers · `oehsync/` modules (stdlib-only core) ·
-`fish/` snippets · `kew/` notes · `tools/` phase-2 extras ·
+Layout: `bin/` wrappers · `oehsync/` modules (stdlib-only core; optional
+extras for align/translate) · `fish/` snippets · `kew/` notes ·
 `install.sh` idempotent installer with backups. See `CONTRIBUTING.md`
 for documentation style.
 

@@ -26,8 +26,6 @@ import sys
 import tempfile
 import wave
 
-import numpy as np
-
 TS = re.compile(r"\[(\d+):(\d+(?:\.\d+)?)\]\s*(.*)")
 
 
@@ -61,6 +59,8 @@ def ffprobe_dur(path):
 
 
 def load_wav(path):
+    import numpy as np
+
     w = wave.open(path)
     n = w.getnframes()
     data = np.frombuffer(w.readframes(n), dtype=np.int16).astype(np.float32) / 32768.0

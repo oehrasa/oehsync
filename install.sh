@@ -220,7 +220,7 @@ fi
 
 # ---- CLI symlinks ------------------------------------------------------------
 mkdir -p "$HOME/.local/bin"
-for tool in fetch-lyrics lyrics-sync ytdl; do
+for tool in fetch-lyrics lyrics-sync ytdl lyrics-translate lyrics-align lyrics-covers lyrics-audit; do
     chmod +x "$REPO_DIR/bin/$tool"
     target="$HOME/.local/bin/$tool"
     if [ -e "$target" ] && [ ! -L "$target" ]; then

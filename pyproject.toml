@@ -19,6 +19,10 @@ translate = ["argostranslate"]
 fetch-lyrics = "oehsync.fetch:main"
 lyrics-sync = "oehsync.display:main"
 ytdl = "oehsync.download:main"
+lyrics-translate = "oehsync.translate:main"
+lyrics-align = "oehsync.align:main"
+lyrics-covers = "oehsync.covers:main"
+lyrics-audit = "oehsync.audit:main"
 
 [tool.setuptools.dynamic]
 version = { attr = "oehsync.__version__" }

@@ -16,6 +16,7 @@ import glob
 import json
 import os
 import re
+import shutil
 import sys
 
 TS = re.compile(r"\[(\d+):(\d+(?:\.\d+)?)\]\s*(.*)")
@@ -35,6 +36,8 @@ TRACKS = {
     "iaa4aN3jSLA": "ar",   # Bombom (Arabic verses)
     "OvUafrp4wk0": "de",   # 99 Luftballons
     "PyF5hqE5raU": "ja",   # Hizuke no Nai Bohyo
+    "rmxf50fFst0": "ja",   # Yuki no Shingun (Wikisource text, timed via align)
+    "gA-fUyj4GHQ": "ja",   # Beautiful World (EN lines pass the gate untouched)
 }
 
 MANUAL = {
@@ -109,7 +112,15 @@ def main():
     ap.add_argument("files", nargs="*", help="specific MP3s (default: built-in track list)")
     ap.add_argument("--only", default="", help="only this YouTube video ID")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--human-map", default=os.path.expanduser(
+        "~/.cache/oehsync/human-translations.json"),
+        help="JSON {video_id: [english lines aligned to non-empty entries]}; "
+             "human translations take precedence over MT")
     args = ap.parse_args()
+
+    human_map = {}
+    if os.path.exists(args.human_map):
+        human_map = json.load(open(args.human_map, encoding="utf-8"))
 
     cache = {}
     if os.path.exists(CACHE_PATH):
@@ -156,23 +167,38 @@ def main():
         orig = base + ".lrc.orig"
         if not os.path.exists(orig):
             orig = base + ".lrc"
+            if os.path.exists(orig) and not args.dry_run:
+                shutil.copy2(orig, base + ".lrc.orig")
+                print(f"{vid} created .lrc.orig backup before merge")
+                orig = base + ".lrc.orig"
         if not os.path.exists(orig):
             print(f"{vid} SKIP no .lrc.orig/.lrc for {os.path.basename(mp3)}")
             continue
         entries = parse_lrc(orig)
+        # human translation override (validated line alignment)
+        human_lines = human_map.get(vid)
+        nonempty = sum(1 for _ts, t in entries if t.strip())
+        if human_lines is not None and len(human_lines) != nonempty:
+            print(f"{vid} WARNING human-map count {len(human_lines)} != "
+                  f"non-empty entries {nonempty}; ignoring human map")
+            human_lines = None
         en_lines, merged, n_tr = [], [], 0
+        hi = 0
         for ts, text in entries:
             en = ""
-            if gate(text, src):
+            if human_lines is not None and text.strip():
+                en = human_lines[hi]
+                hi += 1
+            elif gate(text, src):
                 if text in MANUAL:
                     en = MANUAL[text]
                 elif not args.dry_run:
                     en = do_translate(text, src)
-                if en and en.lower() != text.lower():
-                    n_tr += 1
-                    en_lines.append(f"{ts} {en}")
-                    merged.append(f"{ts} {text} ({en})")
-                    continue
+            if en and en.lower() != text.lower():
+                n_tr += 1
+                en_lines.append(f"{ts} {en}")
+                merged.append(f"{ts} {text} ({en})")
+                continue
             merged.append(f"{ts} {text}" if text else ts)
         print(f"{vid} src={src}: entries={len(entries)} translated={n_tr}", flush=True)
         if not args.dry_run:

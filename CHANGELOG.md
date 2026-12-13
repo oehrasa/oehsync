@@ -2,12 +2,13 @@
 
 ## Unreleased
 
-- `tools/translate_merge.py`: Argos machine-translation merge into
+- `lyrics-translate`: Argos machine-translation merge into
   bilingual `.lrc` lines + `.en.lrc` sidecars (per-language gating).
-- `tools/align.py`: Whisper-anchor retiming (`shift` / `piecewise` /
+- `lyrics-align`: Whisper-anchor retiming (`shift` / `piecewise` /
   `verify`) for LRCs whose source edit differs from your file.
-- `tools/embed_covers.py`: generalised MusicBrainz-first cover/tag
+- `lyrics-covers`: generalised MusicBrainz-first cover/tag
   embedder for arbitrary files.
+- `lyrics-audit`: library coverage/timing audit tool.
 - `spdl` fish wrapper for spotDL (Spotify-sourced downloads).
 - fetch: two-pass strong/trailer matching, junk-segment filtering,
   fuzzy-match validation, `--retag`.

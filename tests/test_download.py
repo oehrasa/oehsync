@@ -44,3 +44,42 @@ def test_resolve_url_passthrough():
     argv = dl.resolve_argv(["https://www.youtube.com/watch?v=xyz"],
                            picker=True, isatty=False)
     assert argv == ["https://www.youtube.com/watch?v=xyz"]
+
+
+def test_extract_replace_forms():
+    assert dl.extract_replace(["--replace", "KvMY1uzSC1E", "https://youtu.be/x"]) == \
+        ("KvMY1uzSC1E", False, ["https://youtu.be/x"])
+    assert dl.extract_replace(["https://youtu.be/x", "--old=KvMY1uzSC1E"]) == \
+        ("KvMY1uzSC1E", False, ["https://youtu.be/x"])
+    assert dl.extract_replace(["--new-art", "https://youtu.be/x"]) == (None, True, ["https://youtu.be/x"])
+    assert dl.extract_replace(["https://youtu.be/x"]) == (None, False, ["https://youtu.be/x"])
+    try:
+        dl.extract_replace(["--replace"])
+        raise AssertionError("expected ValueError")
+    except ValueError:
+        pass
+
+
+def test_find_replace_target(tmp_path):
+    keep = tmp_path / "Rosa Walton - Stay [KvMY1uzSC1E].mp3"
+    keep.touch()
+    (tmp_path / "Other - Song [aaaaaaaaaaa].mp3").touch()
+    assert dl.find_replace_target("KvMY1uzSC1E", str(tmp_path)) == str(keep)
+    assert dl.find_replace_target("https://youtu.be/KvMY1uzSC1E?si=x", str(tmp_path)) == str(keep)
+    assert dl.find_replace_target("stay [kvm", str(tmp_path)) == str(keep)  # unique substring, ci
+    assert dl.find_replace_target(str(keep), str(tmp_path)) == str(keep)
+    for bad in ("missing-id-does-not-exist", ".mp3"):  # none / ambiguous
+        try:
+            dl.find_replace_target(bad, str(tmp_path))
+            raise AssertionError(f"expected ValueError for {bad!r}")
+        except ValueError:
+            pass
+
+
+def test_plan_sidecars():
+    assert dl.plan_sidecars(0.5, fetch_ok=True) == "preserve"
+    assert dl.plan_sidecars(0.5, fetch_ok=False) == "preserve"
+    assert dl.plan_sidecars(9.0, fetch_ok=True) == "fresh"
+    assert dl.plan_sidecars(9.0, fetch_ok=False) == "abort"
+    assert dl.plan_sidecars(None, fetch_ok=True) == "fresh"
+    assert dl.plan_sidecars(None, fetch_ok=False) == "abort"

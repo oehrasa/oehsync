@@ -62,21 +62,13 @@ kew / biglyrics ─▶ read the sidecar, highlight the current line
   with one line changed (`trackview.lyrics=15`); derivation only touches
   slots 101–104, so 15 passes through while the visualizer stays derived
 - Notifications off, `t` neutralised (it cycles themes by default; moved to `F9`)
-- **Play through once, in order:** repeat and shuffle pinned off. Enqueue
-  songs with `Enter` in Library and playback advances through the queue,
-  stopping at the end. Or launch a whole queue at once:
-
-  ```fish
-  playmusic play ~/Music/*.mp3   # every file in ~/Music, in order, once
-  playmusic all                  # whole library, shuffled
-  ```
 - ⚠️ kew's **state file overrides kewrc** for theme/colour settings and is
   rewritten on exit. Quit kew before hand-editing either. Details in
   [`kew/README-kew.md`](kew/README-kew.md).
 
 Keybindings: `F3` Library · `F2` Playlist · `F5` Search · `F4` Track view
 (while playing) · `Tab` cycle views · `Space` play/pause · `h`/`l` prev/next
-· `Enter` enqueue (Library) · `r` repeat (leave off for play-through-once)
+· `Enter` enqueue (Library) · `r` repeat · `s` shuffle
 
 ## Extra tools (package modules; extras deps)
 

@@ -9,8 +9,7 @@
 - `lyrics-covers`: generalised MusicBrainz-first cover/tag
   embedder for arbitrary files.
 - `lyrics-audit`: library coverage/timing audit tool.
-- `install.sh` pins kew repeat/shuffle off: queued songs play through
-  once, in order. README gains copy-paste usage for the extra tools.
+- README gains copy-paste usage for the extra tools.
 - `ytdl --replace <OLD> <new URL|search>`: swap in a better source for an
   existing file (staged download; old sidecars carried over when the
   duration matches, fresh lyrics otherwise; thumbnail regenerated unless

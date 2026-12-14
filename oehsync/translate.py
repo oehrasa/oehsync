@@ -37,7 +37,7 @@ TRACKS = {
     "OvUafrp4wk0": "de",   # 99 Luftballons
     "PyF5hqE5raU": "ja",   # Hizuke no Nai Bohyo
     "rmxf50fFst0": "ja",   # Yuki no Shingun (Wikisource text, timed via align)
-    "gA-fUyj4GHQ": "ja",   # Beautiful World (EN lines pass the gate untouched)
+    "N2tSDKngeoY": "ja",   # Beautiful World (2024 Mix, official channel; replaces AMV gA-fUyj4GHQ)
 }
 
 MANUAL = {

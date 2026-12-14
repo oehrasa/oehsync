@@ -155,6 +155,9 @@ if not os.path.exists(kewrc):
     open(kewrc, "w").write("# minimal kewrc created by oehsync installer\n")
 backup(kewrc)
 set_key(kewrc, "", "allowNotifications", "0")
+# play through the queue once, in order: no repeat loop, no shuffle
+set_key(kewrc, "", "repeatState", "0")
+set_key(kewrc, "", "shuffleEnabled", "0")
 set_key(kewrc, "colors", "theme", "albumcolors")
 set_key(kewrc, "colors", "colorMode", "3")
 set_key(kewrc, "spectrum visualizer", "visualizerColorType", "3")
@@ -165,6 +168,8 @@ if os.path.exists(state):
     set_key(state, "colors", "theme", "albumcolors")
     set_key(state, "colors", "colorMode", "3")
     set_key(state, "visualizer", "visualizerColortype", "3")
+    set_key(state, "", "repeatState", "0")
+    set_key(state, "", "shuffleEnabled", "0")
     # allowNotifications lives in [miscellaneous] in the state file; patch if present
     lines = read_lines(state)
     for i, l in enumerate(lines):

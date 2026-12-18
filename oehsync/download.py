@@ -37,6 +37,7 @@ VALUE_OPTS = {
     "--min-views", "--max-views", "--dateafter", "--datebefore",
     "--match-title", "--reject-title", "--proxy", "--add-header",
     "--config-location", "--embed-metadata",  # safeguard; value-less in practice
+    "--extractor-args",
 }
 
 
@@ -136,6 +137,77 @@ def search_candidates(query, n=5):
          f"ytsearch{n}:{query}"],
         capture_output=True, text=True, timeout=180)
     return parse_search_results(r.stdout)
+
+
+def yt_info(url):
+    """Full yt-dlp metadata for one video (no download); {} on failure."""
+    try:
+        out = subprocess.check_output(
+            ["yt-dlp", "--no-playlist", "--no-update", "-J", url],
+            text=True, stderr=subprocess.DEVNULL, timeout=180)
+        return json.loads(out)
+    except Exception:
+        return {}
+
+
+def channel_artist(channel):
+    """'Artist - Topic' / 'ArtistVEVO' / 'Artist Official' -> 'Artist'."""
+    name = (channel or "").strip()
+    name = re.sub(r"\s*-\s*topic\s*$", "", name, flags=re.I)
+    name = re.sub(r"\s*vevo\s*$", "", name, flags=re.I)
+    name = re.sub(r"\s*official(\s+channel)?\s*$", "", name, flags=re.I)
+    return name.strip()
+
+
+def parse_provided(description):
+    """Read the auto-generated 'Track · Artist · Artist…' line.
+
+    YouTube's auto description starts with 'Provided to YouTube by …'
+    followed by that line. Returns (track, [artists]); ('', []) if absent.
+    """
+    lines = [l.strip() for l in (description or "").splitlines() if l.strip()]
+    for i, line in enumerate(lines):
+        if line.lower().startswith("provided to youtube by"):
+            if i + 1 < len(lines) and "·" in lines[i + 1]:
+                parts = [p.strip() for p in lines[i + 1].split("·") if p.strip()]
+                if len(parts) >= 2:
+                    return parts[0], parts[1:]
+            break
+    return "", []
+
+
+def resolve_artist_title(info):
+    """Primary artist + title from yt-dlp metadata.
+
+    Channel wins only when it matches one of the credits; otherwise the
+    first credit is used. Falls back to the channel when there are no
+    credits at all.
+    """
+    credits = []
+    for key in ("artist", "creator"):
+        for part in re.split(r"[,·]", info.get(key) or ""):
+            part = part.strip()
+            if part and part not in credits:
+                credits.append(part)
+    p_title, p_credits = parse_provided(info.get("description"))
+    # auto-generated description carries the canonical song title
+    title = (info.get("track") or p_title or info.get("title") or "").strip()
+    for c in p_credits:
+        if c not in credits:
+            credits.append(c)
+    channel = channel_artist(info.get("channel") or info.get("uploader"))
+    key = lambda s: re.sub(r"[^a-z0-9]+", "", s.lower())
+    artist = ""
+    if channel:
+        for c in credits:
+            if key(c) == key(channel) or key(channel) in key(c) or key(c) in key(channel):
+                artist = c
+                break
+    if not artist and credits:
+        artist = credits[0]
+    if not artist and channel:
+        artist = channel
+    return artist, title
 
 
 def resolve_argv(argv, picker=True, input_fn=input, isatty=None, search_fn=None):
@@ -315,7 +387,18 @@ def preserve_art(old, new, workdir):
     return True
 
 
-def _download(resolved, template):
+TV_EMBEDDED = ["--extractor-args", "youtube:player_client=tv_embedded"]
+
+
+def should_retry_403(rc, files, resolved):
+    """YouTube sometimes refuses the default player client (HTTP 403);
+    the tv_embedded client usually still serves the stream."""
+    if rc in (0, 101) or files:
+        return False
+    return any("youtube" in a or "youtu.be" in a for a in resolved)
+
+
+def _download_once(resolved, template):
     cmd = ["yt-dlp", "-x", "--no-update", "--audio-format", "mp3",
            "--embed-metadata", "--embed-thumbnail", "-o", template,
            "--print", "after_move:filepath"] + resolved
@@ -330,7 +413,15 @@ def _download(resolved, template):
     return files, proc.returncode
 
 
-def _replace(old_path, resolved, keep_old_art):
+def _download(resolved, template):
+    files, rc = _download_once(resolved, template)
+    if should_retry_403(rc, files, resolved):
+        print("retrying with tv_embedded player client (YouTube 403 workaround)")
+        files, rc = _download_once(resolved + TV_EMBEDDED, template)
+    return files, rc
+
+
+def _replace(old_path, resolved, keep_old_art, artist="", title=""):
     """Stage, verify, then swap a replacement download in for old_path."""
     music_dir = os.path.dirname(os.path.abspath(old_path))
     old_base = os.path.splitext(old_path)[0]
@@ -346,7 +437,7 @@ def _replace(old_path, resolved, keep_old_art):
             print(f"replace aborted: download yielded {len(files)} file(s), yt-dlp rc={rc}")
             return 1
         staged = files[0]
-        fetch_ok = fetch_process(staged, False, 0.0, True, True)
+        fetch_ok = fetch_process(staged, False, 0.0, True, True, artist, title)
         staged_files = glob.glob(os.path.join(staging, "*.mp3"))
         if len(staged_files) != 1:
             print("replace aborted: could not identify the downloaded file")
@@ -445,17 +536,28 @@ def main(argv=None):
     except AbortDownload:
         return 130
     if old_path is not None:
-        return _replace(old_path, resolved, keep_old_art)
+        artist, title = ("", "")
+        if resolved and is_url(resolved[0]):
+            artist, title = resolve_artist_title(yt_info(resolved[0]))
+        return _replace(old_path, resolved, keep_old_art, artist, title)
     template = os.path.expanduser("~/Music/%(title)s [%(id)s].%(ext)s")
     files, rc = _download(resolved, template)
     if rc not in (0, 101):  # 101 = partial playlist errors
         print(f"yt-dlp exited with {rc}")
         if not files:
             return rc or 1
+    infos = {}
+    for a in resolved:
+        if is_url(a):
+            info = yt_info(a)
+            if info.get("id"):
+                infos[info["id"]] = resolve_artist_title(info)
     from oehsync.fetch import process as fetch_process
     ok = True
     for f in files:
-        ok = fetch_process(f, False, 0.0, True, True) and ok
+        m = re.search(r"\[([A-Za-z0-9_-]{11})\]", os.path.basename(f))
+        artist, title = infos.get(m.group(1), ("", "")) if m else ("", "")
+        ok = fetch_process(f, False, 0.0, True, True, artist, title) and ok
     return 0 if ok else 1
 
 

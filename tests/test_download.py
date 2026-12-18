@@ -46,6 +46,50 @@ def test_resolve_url_passthrough():
     assert argv == ["https://www.youtube.com/watch?v=xyz"]
 
 
+def test_should_retry_403():
+    yt = ["https://www.youtube.com/watch?v=xyz"]
+    assert dl.should_retry_403(1, [], yt)
+    assert not dl.should_retry_403(0, [], yt)          # succeeded
+    assert not dl.should_retry_403(1, ["x.mp3"], yt)   # got a file
+    assert not dl.should_retry_403(1, [], ["https://example.com/a"])  # not YT
+
+
+def test_channel_artist():
+    assert dl.channel_artist("Artist - Topic") == "Artist"
+    assert dl.channel_artist("ArtistVEVO") == "Artist"
+    assert dl.channel_artist("Artist Official") == "Artist"
+    assert dl.channel_artist("PETITE MELLER") == "PETITE MELLER"
+    assert dl.channel_artist("") == ""
+
+
+def test_parse_provided_description():
+    desc = ("Provided to YouTube by Milan Records\n\n"
+            "In Love With Myself · Petite Meller · Kalman Chodakiewitz · Eli Shiffman\n\n"
+            "Cyberpunk: Edgerunners 2 (Original Series Soundtrack)")
+    assert dl.parse_provided(desc) == (
+        "In Love With Myself",
+        ["Petite Meller", "Kalman Chodakiewitz", "Eli Shiffman"])
+    assert dl.parse_provided("no provided line here") == ("", [])
+    assert dl.parse_provided("") == ("", [])
+
+
+def test_resolve_artist_title():
+    info = {"track": "In Love With Myself", "channel": "PETITE MELLER",
+            "artist": "Petite Meller, Kalman Chodakiewitz, Eli Shiffman"}
+    assert dl.resolve_artist_title(info) == ("Petite Meller", "In Love With Myself")
+    # label channel does not match a credit -> first credit wins
+    info = {"title": "Song", "channel": "Some Label", "artist": "A, B"}
+    assert dl.resolve_artist_title(info) == ("A", "Song")
+    # no credits -> channel-derived artist
+    info = {"title": "Song", "channel": "Foo - Topic"}
+    assert dl.resolve_artist_title(info) == ("Foo", "Song")
+    # description only
+    info = {"title": "raw", "channel": "Zzz",
+            "description": "Provided to YouTube by X\n\nReal Title · Real Artist · Other"}
+    assert dl.resolve_artist_title(info) == ("Real Artist", "Real Title")
+    assert dl.resolve_artist_title({}) == ("", "")
+
+
 def test_extract_replace_forms():
     assert dl.extract_replace(["--replace", "KvMY1uzSC1E", "https://youtu.be/x"]) == \
         ("KvMY1uzSC1E", False, ["https://youtu.be/x"])

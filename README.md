@@ -11,6 +11,9 @@ terminal pane. Built for messy, tagless, trailer-named downloads.
 
 - 🎵 `ytdl`: download MP3 + tags/art + synced `.lrc` in one step, with a
   search **picker that ranks official sources first** (Topic / VEVO / soundtrack)
+- 🎭 Artist resolution from the video's channel when it matches a credit,
+  otherwise the first credit (parses the auto-generated description too),
+  so files are retagged with the primary artist, not the full credit list
 - 🎯 Smart LRCLIB matching for messy titles: pipe segments, reversed
   `Title - Artist`, `(X Remix)` artists, trailer-embedded songs, with
   fuzzy false-positive guards

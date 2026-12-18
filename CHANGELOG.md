@@ -14,6 +14,10 @@
   existing file (staged download; old sidecars carried over when the
   duration matches, fresh lyrics otherwise; thumbnail regenerated unless
   `--keep-art`; old file kept on any failure).
+- `ytdl`: artist resolution from the video channel (when it matches a
+  credit) or the first credit, including auto-generated descriptions;
+  YouTube 403s retry once with the tv_embedded client.
+- fetch: retagging keeps the existing album tag.
 - `spdl` fish wrapper for spotDL (Spotify-sourced downloads).
 - fetch: two-pass strong/trailer matching, junk-segment filtering,
   fuzzy-match validation, `--retag`.

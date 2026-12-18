@@ -250,6 +250,14 @@ def _streamhash(path):
 def retag_file(path, title, artist, album=""):
     """Losslessly rewrite title/artist tags (dropping junk global metadata
     like uploader descriptions). Audio stream must be bit-identical."""
+    if not album:
+        # keep the existing album tag; retagging should not erase it
+        try:
+            album = subprocess.check_output(
+                ["ffprobe", "-v", "quiet", "-show_entries", "format_tags=album",
+                 "-of", "default=nw=1:nk=1", path], text=True, timeout=30).strip()
+        except Exception:
+            album = ""
     try:
         probe = subprocess.check_output(
             ["ffprobe", "-v", "quiet", "-show_entries", "stream=codec_type",
